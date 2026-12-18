@@ -19,7 +19,7 @@ Kami adalah mahasiswa/i Universitas Telkom (IF-48-06) untuk mata kuliah **IMPAL*
 
 | No | Foto / Avatar | Nama Lengkap | NIM | Peran |
 |:---:|:---:|:---|:---|:---|
-| **1** | 🧑‍💻 | **Azmi Hanif Fauzil Islami** | 103012430018 | Lead Developer & Full Stack Developer |
+| **1** | 🧑‍💻 | **Azmi Hanif Fauzil Islami** | 103012430018 | Full Stack Developer & Lead Developer |
 | **2** | 🧑‍💻 | **Muhammad Shaquille Shah Alam murtopo** | 103012400225 | Full Stack Developer |
 | **3** | 👩‍💻 | **Nafthali Fathania Raissa Putri Yulianto** | 103012400217 | Full Stack Developer |
 | **4** | 👩‍💻 | **Hilwa Aulia Najaaha** | 103012400176 | Full Stack Developer |
@@ -68,7 +68,7 @@ Ikuti langkah-langkah di bawah ini untuk menjalankan proyek **NongkiYuk** di lin
 
 ### 1. Klon Repositori
 ```bash
-git clone https://github.com/Aksata48/Tugas-Besar-IMPAL.git
+git clone https://github.com/Shaq007-spec/NongkiYuk
 cd Tugas-Besar-IMPAL
 ```
 
