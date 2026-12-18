@@ -9,11 +9,11 @@
 
 **NongkiYuk** adalah platform berbasis web modern yang dirancang untuk membantu mahasiswa dan pencinta kopi menemukan tempat nongkrong (cafe/coworking space) terbaik di sekitar kampus mereka. Platform ini juga dilengkapi dengan fitur booking meja interaktif dan pembayaran DP secara online.
 
-🌐 **Website URL (Vercel)**: -
+🌐 **Website URL (Vercel)**: [https://nongkiyuk.vercel.app](https://nongkiyuk.vercel.app)
 
 ---
 
-## 👥 Anggota Kelompok L0GIN Y0K!
+## 👥 Anggota Kelompok 01 (Aksata)
 
 Kami adalah mahasiswa/i Universitas Telkom (IF-48-06) untuk mata kuliah **IMPAL**:
 
@@ -68,7 +68,7 @@ Ikuti langkah-langkah di bawah ini untuk menjalankan proyek **NongkiYuk** di lin
 
 ### 1. Klon Repositori
 ```bash
-git clone -
+git clone https://github.com/Aksata48/Tugas-Besar-IMPAL.git
 cd Tugas-Besar-IMPAL
 ```
 
@@ -127,5 +127,5 @@ npm run test
 
 ---
 
-*Dibuat dengan ❤️ oleh Kelompok L0GIN Y0K! (IF-48-06 Telkom University)*
+*Dibuat dengan ❤️ oleh Kelompok Aksata (Kelompok 01 - IF-48-06 Telkom University)*
 
