@@ -1213,7 +1213,8 @@ export default function EditTempatOwner() {
                             { value: "OUTDOOR_BALKON", label: "Balkon" },
                             { value: "OUTDOOR_ROOFTOP", label: "Rooftop" },
                             { value: "OUTDOOR_TAMAN", label: "Taman" },
-                            { value: "OUTDOOR_TERAS", label: "Teras" }
+                            { value: "OUTDOOR_TERAS", label: "Teras" },
+                            { value: "OUTDOOR_SMOKING", label: "Smoking" }
                           ].map(sub => (
                             <button
                               key={sub.value}

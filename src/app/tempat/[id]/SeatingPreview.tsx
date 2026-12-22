@@ -20,6 +20,7 @@ const formatFloorTypeBadge = (tipe: string) => {
     case "OUTDOOR_ROOFTOP": return "Outdoor (Rooftop)";
     case "OUTDOOR_TAMAN": return "Outdoor (Taman)";
     case "OUTDOOR_TERAS": return "Outdoor (Teras)";
+    case "OUTDOOR_SMOKING": return "Smoking Area (Outdoor)";
     case "OUTDOOR": return "Outdoor";
     case "INDOOR":
     default: return "Indoor";
@@ -63,6 +64,15 @@ const getFloorTheme = (tipe: string) => {
         canvasBg: "bg-teal-50/10",
         tableStyle: "bg-white text-teal-750 border-teal-500",
         gridLineStyle: "linear-gradient(rgba(20, 184, 166, 0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(20, 184, 166, 0.08) 1px, transparent 1px)"
+      };
+    case "OUTDOOR_SMOKING":
+      return {
+        borderColor: "border-stone-200",
+        badge: "bg-stone-50 text-stone-700 border-stone-200",
+        label: "Smoking Area (Outdoor)",
+        canvasBg: "bg-stone-50/10",
+        tableStyle: "bg-white text-stone-700 border-stone-500",
+        gridLineStyle: "linear-gradient(rgba(120, 113, 108, 0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(120, 113, 108, 0.08) 1px, transparent 1px)"
       };
     case "OUTDOOR":
       return {

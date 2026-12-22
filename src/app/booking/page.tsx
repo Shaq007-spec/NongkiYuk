@@ -140,6 +140,7 @@ const formatFloorTypeBadge = (tipe: string | null | undefined) => {
     case "OUTDOOR_ROOFTOP": return "Outdoor (Rooftop)";
     case "OUTDOOR_TAMAN": return "Outdoor (Taman)";
     case "OUTDOOR_TERAS": return "Outdoor (Teras)";
+    case "OUTDOOR_SMOKING": return "Smoking Area (Outdoor)";
     case "OUTDOOR": return "Outdoor";
     case "INDOOR":
     default: return "Indoor";
@@ -187,6 +188,16 @@ const getFloorTheme = (tipe: string | null | undefined) => {
         tableStyle: "bg-white text-teal-755 border-teal-500 hover:border-teal-600 hover:scale-105 hover:shadow-lg",
         tableActiveStyle: "bg-emerald-500 text-white border-emerald-600 ring-4 ring-emerald-100 font-black scale-110 shadow-md shadow-emerald-200/50 z-10",
         gridLineStyle: "linear-gradient(rgba(20, 184, 166, 0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(20, 184, 166, 0.08) 1px, transparent 1px)"
+      };
+    case "OUTDOOR_SMOKING":
+      return {
+        borderColor: "border-stone-200",
+        badge: "bg-stone-50 text-stone-700 border-stone-200",
+        label: "Smoking Area (Outdoor)",
+        canvasBg: "bg-stone-50/10",
+        tableStyle: "bg-white text-stone-700 border-stone-500 hover:border-stone-600 hover:scale-105 hover:shadow-lg",
+        tableActiveStyle: "bg-emerald-500 text-white border-emerald-600 ring-4 ring-emerald-100 font-black scale-110 shadow-md shadow-emerald-200/50 z-10",
+        gridLineStyle: "linear-gradient(rgba(120, 113, 108, 0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(120, 113, 108, 0.08) 1px, transparent 1px)"
       };
     case "OUTDOOR":
       return {
@@ -912,7 +923,10 @@ function BookingForm() {
                       }
                     `}
                   >
-                    {lt.split(" — ")[0]}
+                    {/* Tampilkan nama area juga bila satu lantai punya lebih dari satu area */}
+                    {daftarLantai.filter(x => x.split(" — ")[0] === lt.split(" — ")[0]).length > 1
+                      ? lt.split(" — ").join(" · ")
+                      : lt.split(" — ")[0]}
                   </button>
                 ))}
               </div>
@@ -1041,7 +1055,7 @@ function BookingForm() {
                                 key={meja.id}
                                 type="button"
                                 onClick={() => {
-                                  const targetFloorKey = Object.keys(lantaiMap).find(k => k.startsWith(meja.nama_lantai));
+                                  const targetFloorKey = Object.keys(lantaiMap).find(k => lantaiMap[k].some(m => m.id === meja.id));
                                   if (targetFloorKey) {
                                     setSelectedLantai(targetFloorKey);
                                   }

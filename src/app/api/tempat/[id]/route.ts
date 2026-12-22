@@ -271,9 +271,12 @@ export async function PUT(
         });
       }
 
+      // Meja di lantai baru membawa id acak dari browser, yang belum ada di database
+      const idDiDatabase = new Set(existingMejas.map(m => m.id));
+
       // Update / Create Meja dari frontend
       for (const fm of frontendMejas) {
-        if (fm.id) {
+        if (fm.id && idDiDatabase.has(fm.id)) {
           // Meja yang sudah ada -> Update
           await prisma.meja.update({
             where: { id: fm.id },

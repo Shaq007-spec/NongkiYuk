@@ -19,13 +19,13 @@ interface MejaConfig {
   kapasitas: number;
   x: number; // Koordinat X (%) di grid
   y: number; // Koordinat Y (%) di grid
-  tipeLantai?: string; // INDOOR / OUTDOOR_BALKON / OUTDOOR_ROOFTOP / OUTDOOR_TAMAN / OUTDOOR_TERAS
+  tipeLantai?: string; // INDOOR / OUTDOOR_BALKON / OUTDOOR_ROOFTOP / OUTDOOR_TAMAN / OUTDOOR_TERAS / OUTDOOR_SMOKING
 }
 
 interface LantaiConfig {
   id?: string;
   namaLantai: string;
-  tipeLantai: string; // INDOOR / OUTDOOR_BALKON / OUTDOOR_ROOFTOP / OUTDOOR_TAMAN / OUTDOOR_TERAS
+  tipeLantai: string; // INDOOR / OUTDOOR_BALKON / OUTDOOR_ROOFTOP / OUTDOOR_TAMAN / OUTDOOR_TERAS / OUTDOOR_SMOKING
   mejas: MejaConfig[];
 }
 
@@ -82,6 +82,19 @@ export const getFloorTheme = (tipe: string) => {
         tableStyle: "bg-gradient-to-br from-teal-400 to-teal-600 text-white border-teal-600 shadow-md shadow-teal-200/50 hover:scale-105 hover:shadow-lg",
         tableActiveStyle: "bg-gradient-to-br from-emerald-500 to-emerald-600 text-white border-emerald-700 ring-4 ring-emerald-100 z-10 font-extrabold scale-110",
         gridLineStyle: "linear-gradient(rgba(20, 184, 166, 0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(20, 184, 166, 0.08) 1px, transparent 1px)"
+      };
+    case "OUTDOOR_SMOKING":
+      return {
+        gridColor: "rgba(120, 113, 108, 0.08)", // teal
+        borderColor: "border-stone-250",
+        headerBg: "bg-stone-50/20",
+        badge: "bg-stone-50 text-stone-700 border-stone-200",
+        label: "Smoking Area (Outdoor)",
+        canvasBg: "bg-stone-50/10",
+        dotColor: "rgba(120, 113, 108, 0.12)",
+        tableStyle: "bg-gradient-to-br from-stone-400 to-stone-600 text-white border-stone-600 shadow-md shadow-stone-200/50 hover:scale-105 hover:shadow-lg",
+        tableActiveStyle: "bg-gradient-to-br from-emerald-500 to-emerald-600 text-white border-emerald-700 ring-4 ring-emerald-100 z-10 font-extrabold scale-110",
+        gridLineStyle: "linear-gradient(rgba(120, 113, 108, 0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(120, 113, 108, 0.08) 1px, transparent 1px)"
       };
     case "INDOOR":
     default:
@@ -1248,7 +1261,8 @@ export default function TambahTempatOwner() {
                             { value: "OUTDOOR_BALKON", label: "Balkon" },
                             { value: "OUTDOOR_ROOFTOP", label: "Rooftop" },
                             { value: "OUTDOOR_TAMAN", label: "Taman" },
-                            { value: "OUTDOOR_TERAS", label: "Teras" }
+                            { value: "OUTDOOR_TERAS", label: "Teras" },
+                            { value: "OUTDOOR_SMOKING", label: "Smoking" }
                           ].map(sub => (
                             <button
                               key={sub.value}
