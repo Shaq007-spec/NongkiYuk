@@ -10,9 +10,10 @@ import { TOP_20_KAMPUS } from "./tambah/page";
 
 // ===== 1. IMPORT RECHARTS UNTUK GRAFIK =====
 import {
-  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
+  BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
 } from 'recharts';
 import TempatMap from "@/components/Map";
+import { parsePreorder, rupiah, todayWIB } from "@/lib/booking";
 
 
 // ===== TIPE DATA =====
@@ -49,11 +50,17 @@ interface Booking {
   tanggal: string;
   jam: string;
   nomor: string;
-  status: "pending" | "pending_payment" | "accepted" | "rejected";
+  status: "pending" | "pending_payment" | "accepted" | "rejected" | "expired";
   tempat?: { id_tempat?: string; nama_tempat: string };
   total_harga?: number;
   dp_harga?: number;
   catatan?: string;
+  nomorMeja?: string;
+  tipe_bayar?: "DP" | "LUNAS" | null;
+  jumlah_bayar?: number | null;
+  alasan_tolak?: string | null;
+  batas_bayar?: string | null;
+  dibayar_pada?: string | null;
 }
 
 const FORM_KOSONG = {
@@ -166,7 +173,17 @@ export default function OwnerDashboard() {
   // State Booking
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loadingBooking, setLoadingBooking] = useState(false);
-  const [filterStatus, setFilterStatus] = useState<"semua" | "pending" | "pending_payment" | "accepted" | "rejected">("semua");
+  const [filterStatus, setFilterStatus] = useState<"semua" | "pending" | "pending_payment" | "accepted" | "rejected" | "expired">("semua");
+
+  // Penolakan dengan alasan, dan tahun untuk grafik profit bulanan
+  const [bookingDitolak, setBookingDitolak] = useState<Booking | null>(null);
+  const [alasanTolak, setAlasanTolak] = useState("");
+  // Kapan owner terakhir melihat notifikasi pembayaran (disimpan di browser)
+  const [terakhirDilihat, setTerakhirDilihat] = useState("");
+  useEffect(() => {
+    setTerakhirDilihat(localStorage.getItem("ownerLihatBayar") || "");
+  }, []);
+  const [tahunGrafik, setTahunGrafik] = useState(() => Number(todayWIB().slice(0, 4)));
 
   // =====================================================
   // ROLE-BASED GUARD:
@@ -190,7 +207,13 @@ export default function OwnerDashboard() {
 
   useEffect(() => {
     if (activeNav === "daftar") fetchTempat();
-    if (activeNav === "booking") fetchBookings();
+  }, [activeNav]);
+
+  // Booking dimuat di semua tab (untuk notifikasi & laporan) dan diperbarui berkala
+  useEffect(() => {
+    fetchBookings();
+    const timer = setInterval(() => fetchBookings(true), 15000);
+    return () => clearInterval(timer);
   }, [activeNav]);
 
   // Fetch tempat dari database
@@ -211,8 +234,8 @@ export default function OwnerDashboard() {
   };
 
   // Fetch booking dari database
-  const fetchBookings = async () => {
-    setLoadingBooking(true);
+  const fetchBookings = async (diam = false) => {
+    if (!diam) setLoadingBooking(true);
     try {
       const res = await fetch("/api/booking");
       const data = await res.json();
@@ -416,19 +439,33 @@ export default function OwnerDashboard() {
   };
 
   // UPDATE STATUS BOOKING
-  const handleUpdateStatus = async (id: string, status: "accepted" | "rejected" | "pending_payment") => {
+  const handleUpdateStatus = async (id: string, status: "rejected" | "pending_payment", alasan?: string) => {
     try {
       const res = await fetch("/api/booking", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, status }),
+        body: JSON.stringify({ id, status, alasan_tolak: alasan }),
       });
       const data = await res.json();
       if (data.success) {
-        setBookings((prev) => prev.map((b) => (b.id === id ? { ...b, status } : b)));
+        setBookings((prev) => prev.map((b) => (b.id === id ? { ...b, status, alasan_tolak: data.booking.alasan_tolak, batas_bayar: data.booking.batas_bayar } : b)));
+        return true;
       }
+      showToast(data.message || "Gagal memperbarui booking", "error");
+      fetchBookings(true);
     } catch (e) {
       console.error(e);
+      showToast("Koneksi bermasalah. Coba lagi.", "error");
+    }
+    return false;
+  };
+
+  const handleTolak = async () => {
+    if (!bookingDitolak) return;
+    if (!alasanTolak.trim()) return showToast("Tulis alasan penolakan dulu.", "warning");
+    if (await handleUpdateStatus(bookingDitolak.id, "rejected", alasanTolak)) {
+      setBookingDitolak(null);
+      showToast("Booking ditolak. Alasan dikirim ke pelanggan.", "success");
     }
   };
 
@@ -436,7 +473,20 @@ export default function OwnerDashboard() {
     ? bookings
     : bookings.filter((b) => b.status === filterStatus);
 
-  const badgeCount = bookings.filter((b) => b.status === "pending").length;
+  const pendingCount = bookings.filter((b) => b.status === "pending").length;
+  const bayarBaru = bookings.filter(
+    (b) => b.status === "accepted" && b.dibayar_pada && b.dibayar_pada > terakhirDilihat
+  );
+  const badgeCount = pendingCount + bayarBaru.length;
+
+  const lihatPembayaran = () => {
+    const sekarang = new Date().toISOString();
+    localStorage.setItem("ownerLihatBayar", sekarang);
+    setTerakhirDilihat(sekarang);
+    setSearchQuery("");
+    setFilterStatus("accepted");
+    setActiveNav("booking");
+  };
 
   if (!user) return <div className="min-h-screen flex items-center justify-center">Memuat...</div>;
 
@@ -493,6 +543,17 @@ export default function OwnerDashboard() {
 
       {/* MAIN CONTENT */}
       <main className="flex-1 p-8">
+
+        {/* NOTIFIKASI: pembayaran masuk */}
+        {bayarBaru.length > 0 && (
+          <button
+            onClick={lihatPembayaran}
+            className="w-full mb-6 flex items-center gap-3 p-4 rounded-xl border border-green-200 bg-green-50 text-green-800 text-sm font-bold text-left hover:bg-green-100 transition"
+          >
+            <Wallet size={18} />
+            {bayarBaru.length} pembayaran baru masuk ({bayarBaru.map((b) => b.nama).join(", ")}). Klik untuk melihat.
+          </button>
+        )}
 
         {/* TAB: DAFTAR TEMPAT */}
         {activeNav === "daftar" && (
@@ -615,19 +676,19 @@ export default function OwnerDashboard() {
             </header>
 
             <div className="flex gap-2 mb-6 flex-wrap">
-              {(["semua", "pending", "pending_payment", "accepted", "rejected"] as const).map((s) => (
+              {(["semua", "pending", "pending_payment", "accepted", "rejected", "expired"] as const).map((s) => (
                 <button
                   key={s}
                   onClick={() => setFilterStatus(s)}
                   className={`px-4 py-1.5 rounded-full text-sm font-semibold border transition ${filterStatus === s ? "bg-orange-600 text-white border-orange-600" : "bg-white text-gray-600 border-gray-200 hover:border-orange-300"}`}
                 >
-                  {s === "semua" ? "Semua" : s === "pending" ? "Menunggu" : s === "pending_payment" ? "Menunggu DP" : s === "accepted" ? "Diterima" : "Ditolak"}
-                  {s === "pending" && badgeCount > 0 && (
-                    <span className="ml-2 bg-red-500 text-white text-xs px-1.5 py-0.5 rounded-full">{badgeCount}</span>
+                  {s === "semua" ? "Semua" : s === "pending" ? "Menunggu" : s === "pending_payment" ? "Menunggu Bayar" : s === "accepted" ? "Diterima" : s === "expired" ? "Gagal Bayar" : "Ditolak"}
+                  {s === "pending" && pendingCount > 0 && (
+                    <span className="ml-2 bg-red-500 text-white text-xs px-1.5 py-0.5 rounded-full">{pendingCount}</span>
                   )}
                 </button>
               ))}
-              <button onClick={fetchBookings} className="ml-auto px-4 py-1.5 rounded-full text-sm font-semibold border border-gray-200 bg-white text-gray-600 hover:border-orange-300 transition">
+              <button onClick={() => fetchBookings()} className="ml-auto px-4 py-1.5 rounded-full text-sm font-semibold border border-gray-200 bg-white text-gray-600 hover:border-orange-300 transition">
                 🔄 Refresh
               </button>
             </div>
@@ -668,14 +729,16 @@ export default function OwnerDashboard() {
                             <span>📅 {new Date(booking.tanggal).toLocaleDateString("id-ID", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}</span>
                             <span>🕒 {booking.jam}</span>
                             <span>📞 {booking.nomor}</span>
+                            {booking.nomorMeja && <span>🪑 {booking.nomorMeja}</span>}
                           </div>
+                          <DetailPesanan booking={booking} />
                         </div>
                         {booking.status === "pending" && (
                           <div className="flex gap-2 shrink-0">
                             <button onClick={() => handleUpdateStatus(booking.id, "pending_payment")} className="flex items-center gap-1.5 px-4 py-2 bg-green-600 text-white text-sm font-bold rounded-lg hover:bg-green-700 transition">
-                              <CheckCircle size={16} /> Acc & Minta DP
+                              <CheckCircle size={16} /> Acc & Minta Bayar
                             </button>
-                            <button onClick={() => handleUpdateStatus(booking.id, "rejected")} className="flex items-center gap-1.5 px-4 py-2 bg-red-500 text-white text-sm font-bold rounded-lg hover:bg-red-600 transition">
+                            <button onClick={() => { setAlasanTolak(""); setBookingDitolak(booking); }} className="flex items-center gap-1.5 px-4 py-2 bg-red-500 text-white text-sm font-bold rounded-lg hover:bg-red-600 transition">
                               <XCircle size={16} /> Tolak
                             </button>
                           </div>
@@ -697,10 +760,11 @@ export default function OwnerDashboard() {
             return b.tempat?.id_tempat === selectedTempatForStats.id_tempat;
           });
 
-          // Only consider accepted or pending_payment bookings as incoming finance
+          // Pemasukan hanya dari booking yang pembayarannya sudah dikonfirmasi owner
           const successfulBookings = filteredBookings.filter(
-            (b) => b.status === "accepted" || b.status === "pending_payment"
+            (b) => b.status === "accepted"
           );
+          const dibayar = (b: Booking) => b.jumlah_bayar || b.dp_harga || 0;
 
           // Helper to get real total price from total_harga, or parse from catatan text, or fallback to dp_harga * 2
           const getRealTotalHarga = (b: Booking) => {
@@ -713,12 +777,12 @@ export default function OwnerDashboard() {
                 if (!isNaN(parsed)) return parsed;
               }
             }
-            return (b.dp_harga || 10000) * 2;
+            return dibayar(b) || 10000; // tanpa pre-order: hanya booking fee
           };
 
           // Sum of pre-order total amount and DP amount
           const totalOrderValue = successfulBookings.reduce((sum, b) => sum + getRealTotalHarga(b), 0);
-          const totalDpReceived = successfulBookings.reduce((sum, b) => sum + (b.dp_harga || 0), 0);
+          const totalDpReceived = successfulBookings.reduce((sum, b) => sum + dibayar(b), 0);
           
           // Cost of goods sold (COGS) & operation is estimated at 35% of total order value
           const estimatedExpenses = Math.round(totalOrderValue * 0.35);
@@ -751,8 +815,25 @@ export default function OwnerDashboard() {
 
           // Only fallback to demo data if there are absolutely no real accepted/pending_payment bookings in the entire database
           const hasAnyRealBookingsInDb = bookings.some(
-            (b) => b.status === "accepted" || b.status === "pending_payment"
+            (b) => b.status === "accepted"
           );
+
+          // Profit per bulan (berdasarkan tanggal booking), tanpa data demo
+          const tahunTersedia = Array.from(new Set([
+            Number(todayWIB().slice(0, 4)),
+            ...successfulBookings.map((b) => new Date(b.tanggal).getUTCFullYear()),
+          ])).sort();
+          const dataBulanan = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"].map((bulan, i) => {
+            const pemasukan = successfulBookings
+              .filter((b) => {
+                const t = new Date(b.tanggal);
+                return t.getUTCFullYear() === tahunGrafik && t.getUTCMonth() === i;
+              })
+              .reduce((sum, b) => sum + getRealTotalHarga(b), 0);
+            const pengeluaran = Math.round(pemasukan * 0.35);
+            return { bulan, pemasukan, pengeluaran, profit: pemasukan - pengeluaran };
+          });
+          const profitSetahun = dataBulanan.reduce((sum, d) => sum + d.profit, 0);
           
           const hasRealData = hasAnyRealBookingsInDb;
           const selectedPlaceHasData = chartData.length > 0;
@@ -827,7 +908,7 @@ export default function OwnerDashboard() {
                 {/* DP DITERIMA */}
                 <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 hover:shadow-md transition">
                   <div className="flex justify-between items-start mb-4">
-                    <p className="text-xs font-bold text-gray-400 uppercase tracking-wider">DP QRIS Diterima (50%)</p>
+                    <p className="text-xs font-bold text-gray-400 uppercase tracking-wider">Pembayaran QRIS Diterima</p>
                     <span className="p-2 bg-orange-50 text-orange-600 rounded-xl">
                       <CheckCircle size={18} />
                     </span>
@@ -864,6 +945,39 @@ export default function OwnerDashboard() {
                   <div className="flex items-center gap-1 mt-2 text-xs text-orange-600 font-semibold">
                     <span>Laba Bersih Setelah COGS</span>
                   </div>
+                </div>
+              </div>
+
+              {/* GRAFIK PROFIT BULANAN */}
+              <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 mb-8">
+                <div className="flex flex-wrap justify-between items-start gap-3 mb-6">
+                  <div>
+                    <h3 className="text-lg font-bold text-gray-800 mb-1">Grafik Profit per Bulan</h3>
+                    <p className="text-xs text-gray-400">
+                      Total profit {tahunGrafik}: <b className="text-orange-600">{rupiah(profitSetahun)}</b> (pemasukan dikurangi estimasi biaya 35%, menurut tanggal booking).
+                    </p>
+                  </div>
+                  <select
+                    aria-label="Tahun grafik"
+                    value={tahunGrafik}
+                    onChange={(e) => setTahunGrafik(Number(e.target.value))}
+                    className="border border-gray-200 rounded-lg px-3 py-1.5 text-sm font-semibold text-gray-700 bg-white"
+                  >
+                    {tahunTersedia.map((t) => <option key={t} value={t}>{t}</option>)}
+                  </select>
+                </div>
+                <div className="h-72 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={dataBulanan}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
+                      <XAxis dataKey="bulan" tick={{fontSize: 11, fill: '#94a3b8'}} />
+                      <YAxis width={70} allowDecimals={false} tickFormatter={(v) => `Rp${v/1000}k`} tick={{fontSize: 11, fill: '#94a3b8'}} />
+                      <Tooltip formatter={(v: any) => rupiah(Number(v) || 0)} />
+                      <Legend />
+                      <Bar dataKey="pemasukan" name="Pemasukan" fill="#fdba74" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="profit" name="Profit" fill="#ea580c" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
                 </div>
               </div>
 
@@ -928,7 +1042,7 @@ export default function OwnerDashboard() {
                     </div>
                   </div>
                   <div className="mt-6 pt-4 border-t border-gray-50 text-[11px] text-gray-400 leading-relaxed">
-                    💡 *Pemasukan dihitung dari pesanan berstatus &apos;Diterima&apos; &amp; &apos;Menunggu DP&apos;. Pengeluaran diestimasi 35% untuk HPP bahan baku menu pre-order.
+                    💡 *Pemasukan dihitung dari pesanan berstatus &apos;Diterima&apos; (pembayaran sudah dikonfirmasi). Pengeluaran diestimasi 35% untuk HPP bahan baku menu pre-order.
                   </div>
                 </div>
               </div>
@@ -944,7 +1058,7 @@ export default function OwnerDashboard() {
                           <th className="pb-3 font-semibold">Pelanggan</th>
                           <th className="pb-3 font-semibold">Tempat</th>
                           <th className="pb-3 font-semibold">Tanggal</th>
-                          <th className="pb-3 font-semibold">DP Terbayar</th>
+                          <th className="pb-3 font-semibold">Sudah Dibayar</th>
                           <th className="pb-3 font-semibold text-right">Nilai Total</th>
                         </tr>
                       </thead>
@@ -954,7 +1068,7 @@ export default function OwnerDashboard() {
                             <td className="py-3 font-semibold text-slate-800">{b.nama}</td>
                             <td className="py-3">{b.tempat?.nama_tempat}</td>
                             <td className="py-3">{new Date(b.tanggal).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" })}</td>
-                            <td className="py-3 text-orange-600 font-bold">Rp {(b.dp_harga || 0).toLocaleString("id-ID")}</td>
+                            <td className="py-3 text-orange-600 font-bold">{rupiah(dibayar(b))}</td>
                             <td className="py-3 text-right font-black text-slate-800">Rp {getRealTotalHarga(b).toLocaleString("id-ID")}</td>
                           </tr>
                         ))}
@@ -969,6 +1083,30 @@ export default function OwnerDashboard() {
 </main>
 
 
+
+      {/* MODAL TOLAK BOOKING */}
+      {bookingDitolak && (
+        <ModalWrapper onClose={() => setBookingDitolak(null)}>
+          <ModalHeader title="Tolak Booking" onClose={() => setBookingDitolak(null)} />
+          <p className="text-sm text-gray-500 mb-3">
+            Tulis alasan singkat. Teks ini akan dilihat oleh <b className="text-gray-800">{bookingDitolak.nama}</b>.
+          </p>
+          <textarea
+            autoFocus
+            rows={3}
+            maxLength={300}
+            value={alasanTolak}
+            onChange={(e) => setAlasanTolak(e.target.value)}
+            placeholder="Contoh: Meja sudah direservasi untuk acara pada jam tersebut."
+            className="w-full border border-gray-200 rounded-xl p-3 text-sm outline-none resize-none focus:ring-2 focus:ring-red-200"
+          />
+          <p className="text-right text-xs text-gray-400">{alasanTolak.length}/300</p>
+          <div className="flex justify-end gap-3 mt-3">
+            <button onClick={() => setBookingDitolak(null)} className="px-6 py-2 rounded-lg border border-gray-300 text-gray-600 font-semibold hover:bg-gray-50">Batal</button>
+            <button onClick={handleTolak} disabled={!alasanTolak.trim()} className="px-6 py-2 rounded-lg bg-red-600 text-white font-bold hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed">Tolak Booking</button>
+          </div>
+        </ModalWrapper>
+      )}
 
       {/* MODAL HAPUS */}
       {modalHapus && (
@@ -994,7 +1132,61 @@ export default function OwnerDashboard() {
 
 // ===== KOMPONEN BANTU =====
 
+// Catatan, menu pre-order (setelah dibayar), dan alasan penolakan per booking
+function DetailPesanan({ booking }: { booking: Booking }) {
+  const { catatan, items } = parsePreorder(booking.catatan);
+  const sudahBayar = booking.status === "accepted";
+  const dibayar = booking.jumlah_bayar || booking.dp_harga || 0;
+  const total = booking.total_harga || 0;
+
+  return (
+    <div className="mt-2 space-y-2 text-sm">
+      {catatan && <p className="text-gray-600 whitespace-pre-line break-words">📝 {catatan}</p>}
+
+      {sudahBayar ? (
+        <div className="bg-white border border-gray-200 rounded-lg p-3 max-w-md">
+          <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Menu yang dipesan</p>
+          {items.length === 0 ? (
+            <p className="text-gray-500">Tidak ada pre-order menu.</p>
+          ) : (
+            <ul className="space-y-1">
+              {items.map((item) => (
+                <li key={item.nama} className="flex justify-between gap-4 text-gray-700">
+                  <span><b>{item.qty}x</b> {item.nama}</span>
+                  <span className="shrink-0">{rupiah(item.subtotal)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="border-t border-dashed border-gray-200 mt-2 pt-2 font-bold text-gray-800">
+            Dibayar{" "}
+            {total <= 0 ? "booking fee" : booking.tipe_bayar === "LUNAS" ? "lunas" : "DP"}: {rupiah(dibayar)}
+            {total > dibayar && <span className="font-normal text-gray-500"> (sisa {rupiah(total - dibayar)})</span>}
+          </div>
+        </div>
+      ) : items.length > 0 && booking.status !== "rejected" && booking.status !== "expired" ? (
+        <p className="text-xs text-gray-400">Menu pre-order tampil setelah pelanggan membayar.</p>
+      ) : null}
+
+      {booking.status === "pending_payment" && booking.batas_bayar && (
+        <p className="text-orange-700 font-semibold">
+          ⏳ Batas bayar pukul {new Date(booking.batas_bayar).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}
+        </p>
+      )}
+
+      {booking.status === "rejected" && booking.alasan_tolak && (
+        <p className="text-red-700 break-words"><b>Alasan ditolak:</b> {booking.alasan_tolak}</p>
+      )}
+    </div>
+  );
+}
+
 function StatusBadge({ status }: { status: string }) {
+  if (status === "expired") return (
+    <span className="flex items-center gap-1 text-xs font-bold text-red-700 bg-red-100 px-2 py-0.5 rounded-full">
+      <Clock size={11} /> Gagal Bayar
+    </span>
+  );
   if (status === "pending") return (
     <span className="flex items-center gap-1 text-xs font-bold text-yellow-700 bg-yellow-100 px-2 py-0.5 rounded-full">
       <AlertCircle size={11} /> Menunggu
@@ -1002,7 +1194,7 @@ function StatusBadge({ status }: { status: string }) {
   );
   if (status === "pending_payment") return (
     <span className="flex items-center gap-1 text-xs font-bold text-orange-700 bg-orange-100 px-2 py-0.5 rounded-full">
-      <Wallet size={11} /> Menunggu DP
+      <Wallet size={11} /> Menunggu Bayar
     </span>
   );
   if (status === "accepted") return (

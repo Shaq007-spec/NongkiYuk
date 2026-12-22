@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { expireBookings } from "@/lib/expire";
 
 export async function GET(req: Request) {
   try {
@@ -12,6 +13,8 @@ export async function GET(req: Request) {
         { status: 400 }
       );
     }
+
+    await expireBookings();
 
     // Mencari semua booking yang dilakukan oleh USERNAME akun tersebut
     const bookings = await prisma.booking.findMany({

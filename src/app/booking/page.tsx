@@ -7,6 +7,7 @@ import {
   Plus, Minus, ShoppingCart, Info, User
 } from 'lucide-react';
 import { useSearchParams } from "next/navigation";
+import { todayWIB } from "@/lib/booking";
 
 // ============================================================
 // TIPE DATA meja dari DB
@@ -259,7 +260,12 @@ function BookingForm() {
   const [errorMessage, setErrorMessage] = useState("");
   const [isSuccess, setIsSuccess] = useState(false);
   const [bookingSummary, setBookingSummary] = useState<any>(null);
-  const [selectedMonth, setSelectedMonth] = useState(5);
+  // Kalender dibuka di bulan berjalan; tanggal sebelum hari ini dikunci
+  const hariIni = todayWIB();
+  const tahunIni = Number(hariIni.slice(0, 4));
+  const bulanIni = Number(hariIni.slice(5, 7));
+  const [selectedYear, setSelectedYear] = useState(tahunIni);
+  const [selectedMonth, setSelectedMonth] = useState(bulanIni);
   const [bookingsTanggal, setBookingsTanggal] = useState<any[]>([]);
 
   // Fetch existing bookings for the selected date to calculate overlap/availability real-time
@@ -296,7 +302,7 @@ function BookingForm() {
 
     return bookingsTanggal.find(b => {
       if (b.mejaId !== mejaId) return false;
-      if (b.status === "rejected") return false;
+      if (b.status === "rejected" || b.status === "expired") return false;
       
       const bStart = toMin(b.jam_mulai);
       const bEnd = toMin(b.jam_selesai);
@@ -710,32 +716,50 @@ function BookingForm() {
             <div className="flex items-center justify-between mb-4 px-1">
               <select
                 value={selectedMonth}
+                aria-label="Bulan"
                 onChange={(e) => setSelectedMonth(Number(e.target.value))}
                 className="bg-gray-50 border-none rounded-xl px-4 py-2 text-xs font-black outline-none cursor-pointer text-slate-700"
               >
                 {["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"].map((m, i) => (
-                  <option key={m} value={i + 1}>{m}</option>
+                  <option key={m} value={i + 1} disabled={selectedYear === tahunIni && i + 1 < bulanIni}>{m}</option>
                 ))}
               </select>
-              <span className="text-xs font-black text-gray-300 tracking-widest uppercase">2026</span>
+              <select
+                value={selectedYear}
+                aria-label="Tahun"
+                onChange={(e) => {
+                  const tahun = Number(e.target.value);
+                  setSelectedYear(tahun);
+                  if (tahun === tahunIni && selectedMonth < bulanIni) setSelectedMonth(bulanIni);
+                }}
+                className="bg-gray-50 border-none rounded-xl px-3 py-2 text-xs font-black outline-none cursor-pointer text-slate-700"
+              >
+                <option value={tahunIni}>{tahunIni}</option>
+                <option value={tahunIni + 1}>{tahunIni + 1}</option>
+              </select>
             </div>
 
             <div className="grid grid-cols-7 gap-1">
               {["S","S","R","K","J","S","M"].map((d, i) => (
                 <div key={i} className="text-center text-[10px] font-black text-gray-300">{d}</div>
               ))}
-              {Array.from({ length: new Date(2026, selectedMonth - 1, 1).getDay() }).map((_, i) => (
+              {Array.from({ length: (new Date(selectedYear, selectedMonth - 1, 1).getDay() + 6) % 7 }).map((_, i) => (
                 <div key={i}></div>
               ))}
-              {Array.from({ length: new Date(2026, selectedMonth, 0).getDate() }, (_, i) => i + 1).map((day) => {
-                const dateStr = `2026-${String(selectedMonth).padStart(2,"0")}-${String(day).padStart(2,"0")}`;
+              {Array.from({ length: new Date(selectedYear, selectedMonth, 0).getDate() }, (_, i) => i + 1).map((day) => {
+                const dateStr = `${selectedYear}-${String(selectedMonth).padStart(2,"0")}-${String(day).padStart(2,"0")}`;
+                const sudahLewat = dateStr < hariIni;
                 return (
                   <button
                     key={day}
                     type="button"
+                    disabled={sudahLewat}
+                    title={sudahLewat ? "Tanggal sudah lewat" : undefined}
                     onClick={() => setSelectedDate(dateStr)}
                     className={`h-9 rounded-xl text-xs font-black transition-all ${
-                      selectedDate === dateStr
+                      sudahLewat
+                        ? "bg-slate-200 text-slate-400 cursor-not-allowed"
+                        : selectedDate === dateStr
                         ? "bg-blue-600 text-white shadow-md shadow-blue-150"
                         : "hover:bg-blue-50 text-slate-600"
                     }`}

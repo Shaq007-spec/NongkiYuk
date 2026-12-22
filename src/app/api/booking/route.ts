@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { todayWIB, batasBayarBaru } from "@/lib/booking";
+import { expireBookings } from "@/lib/expire";
 
 // Helper: Konversi string "HH:mm" menjadi total menit sejak tengah malam.
 // Contoh: "09:30" → 570
@@ -13,6 +15,7 @@ function toMinutes(hhmm: string): number {
 // ==========================================
 export async function GET(req: Request) {
   try {
+    await expireBookings();
     const url = new URL(req.url);
     const tempatId = url.searchParams.get("tempatId");
     const tanggal = url.searchParams.get("tanggal");
@@ -56,6 +59,12 @@ export async function GET(req: Request) {
       mejaId: b.mejaId,
       total_harga: b.total_harga,
       dp_harga: b.dp_harga,
+      tipe_bayar: b.tipe_bayar,
+      jumlah_bayar: b.jumlah_bayar,
+      dibayar_pada: b.dibayar_pada,
+      alasan_tolak: b.alasan_tolak,
+      batas_bayar: b.batas_bayar,
+      midtrans_id: b.midtrans_id,
       catatan: b.catatan,
       meja: b.meja
         ? {
@@ -81,22 +90,63 @@ export async function GET(req: Request) {
 // ==========================================
 // 2. UPDATE BOOKING STATUS (PATCH)
 // ==========================================
+// Perpindahan status yang diizinkan:
+//   pending         -> pending_payment (owner menyetujui) | rejected (owner menolak, wajib alasan)
+//   pending_payment -> accepted (pelanggan menyelesaikan pembayaran simulasi)
+//                      atau otomatis "expired" jika lewat 30 menit
+const TRANSISI: Record<string, string[]> = {
+  pending: ["pending_payment", "rejected"],
+  pending_payment: ["accepted"],
+};
+
 export async function PATCH(req: Request) {
   try {
-    const { id, status } = await req.json();
+    const { id, status, alasan_tolak } = await req.json();
+    const gagal = (message: string, kode = 400) =>
+      NextResponse.json({ success: false, message }, { status: kode });
 
-    if (!id || !["accepted", "rejected", "pending", "pending_payment"].includes(status)) {
-      return NextResponse.json(
-        { success: false, message: "Data tidak valid" },
-        { status: 400 }
-      );
+    if (!id || typeof status !== "string") return gagal("Data tidak valid");
+
+    await expireBookings();
+    const booking = await prisma.booking.findUnique({ where: { id } });
+    if (!booking) return gagal("Booking tidak ditemukan", 404);
+    if (booking.status === "expired") {
+      return gagal("Batas waktu pembayaran sudah habis. Pembayaran dianggap gagal.", 409);
+    }
+    if (!TRANSISI[booking.status]?.includes(status)) {
+      return gagal("Status booking sudah berubah. Muat ulang halaman.", 409);
     }
 
-    const updated = await prisma.booking.update({
-      where: { id },
-      data: { status },
-    });
+    const data: {
+      status: string;
+      alasan_tolak?: string;
+      dibayar_pada?: Date | null;
+      batas_bayar?: Date;
+    } = { status };
 
+    // Timer 30 menit mulai saat disetujui
+    if (status === "pending_payment") data.batas_bayar = batasBayarBaru();
+
+    if (status === "rejected") {
+      const alasan = typeof alasan_tolak === "string" ? alasan_tolak.trim() : "";
+      if (!alasan) return gagal("Alasan penolakan wajib diisi.");
+      if (alasan.length > 300) return gagal("Alasan penolakan maksimal 300 karakter.");
+      data.alasan_tolak = alasan;
+    }
+
+    if (status === "accepted") {
+      if (!booking.midtrans_qr) return gagal("QR pembayaran belum dibuat.");
+      data.dibayar_pada = new Date();
+    }
+
+    // updateMany + status lama: mencegah dua aksi bersamaan saling menimpa
+    const hasil = await prisma.booking.updateMany({
+      where: { id, status: booking.status },
+      data,
+    });
+    if (hasil.count === 0) return gagal("Status booking sudah berubah. Muat ulang halaman.", 409);
+
+    const updated = await prisma.booking.findUnique({ where: { id } });
     return NextResponse.json({ success: true, booking: updated });
   } catch (error) {
     console.error(error);
@@ -177,6 +227,14 @@ export async function POST(req: Request) {
           message:
             "Pilih meja terlebih dahulu. Lantai dan Nomor Meja wajib diisi.",
         },
+        { status: 400 }
+      );
+    }
+
+    // Tanggal yang sudah lewat tidak boleh dipesan (hari ini & ke depan boleh)
+    if (!/^\d{4}-\d{2}-\d{2}/.test(String(tanggal)) || String(tanggal).slice(0, 10) < todayWIB()) {
+      return NextResponse.json(
+        { success: false, message: "Tanggal booking sudah lewat. Pilih hari ini atau setelahnya." },
         { status: 400 }
       );
     }
@@ -271,11 +329,12 @@ export async function POST(req: Request) {
 
     // Hanya periksa booking yang BUKAN ditolak (rejected)
     // booking pending & accepted sama-sama "menempati" slot meja
+    await expireBookings(); // meja dari pembayaran yang gagal bisa dipesan lagi
     const bookingBentrok = await prisma.booking.findFirst({
       where: {
         ...filterTanggal,
         ...filterMeja,
-        status: { not: "rejected" },
+        status: { notIn: ["rejected", "expired"] },
         // Overlap terjadi ketika:
         //   jam_mulai booking lama < jamSelesai baru  → ada overlap di sisi kanan
         //   jam_selesai booking lama > jamMulai baru  → ada overlap di sisi kiri

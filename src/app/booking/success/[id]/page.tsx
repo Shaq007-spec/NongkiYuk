@@ -4,9 +4,10 @@ import { useParams, useRouter } from "next/navigation";
 import {
   Calendar, Clock, Phone, Download, Timer, MessageSquare,
   ChevronLeft, CheckCircle, MapPin, LayoutGrid, XCircle,
-  Wallet, QrCode, Loader2, CreditCard
+  Wallet, QrCode
 } from 'lucide-react';
 import Link from "next/link";
+import { hitungTagihan, rupiah, TipeBayar } from "@/lib/booking";
 
 // Helper: Get status config for badge, colors, etc.
 function getStatusConfig(status: string) {
@@ -22,21 +23,21 @@ function getStatusConfig(status: string) {
       };
     case "pending_payment":
       return {
-        label: "Menunggu Pembayaran DP",
+        label: "Menunggu Pembayaran",
         badgeBg: "bg-orange-50",
         badgeText: "text-orange-600",
         badgeBorder: "border-orange-100",
         icon: <Wallet size={14} />,
-        shortLabel: "Bayar DP"
+        shortLabel: "Bayar"
       };
-    case "accepted":
+    case "expired":
       return {
-        label: "Diterima — Meja Terbooking",
-        badgeBg: "bg-green-50",
-        badgeText: "text-green-600",
-        badgeBorder: "border-green-100",
-        icon: <CheckCircle size={14} />,
-        shortLabel: "Diterima"
+        label: "Pembayaran Gagal — Waktu Habis",
+        badgeBg: "bg-red-50",
+        badgeText: "text-red-600",
+        badgeBorder: "border-red-100",
+        icon: <XCircle size={14} />,
+        shortLabel: "Gagal"
       };
     case "rejected":
       return {
@@ -65,12 +66,8 @@ export default function UniversalTicketPage() {
   const [booking, setBooking] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
-  // State untuk QRIS payment
-  const [qrisUrl, setQrisUrl] = useState<string | null>(null);
-  const [qrisLoading, setQrisLoading] = useState(false);
-  const [qrisError, setQrisError] = useState("");
-  const [paymentConfirming, setPaymentConfirming] = useState(false);
-
+  // Pilihan pelanggan: DP atau bayar penuh
+  const [pilihan, setPilihan] = useState<TipeBayar>("DP");
   useEffect(() => {
     const fetchData = async () => {
       try {
@@ -84,11 +81,6 @@ export default function UniversalTicketPage() {
         if (data.success) {
           const found = data.bookings.find((b: any) => b.id === params.id);
           setBooking(found);
-
-          // Jika sudah ada midtrans_qr tersimpan, langsung tampilkan
-          if (found && found.midtrans_qr) {
-            setQrisUrl(found.midtrans_qr);
-          }
         }
       } catch (error) {
         console.error("Gagal memuat data tiket");
@@ -97,55 +89,34 @@ export default function UniversalTicketPage() {
       }
     };
 
-    if (params.id) fetchData();
+    if (!params.id) return;
+    fetchData();
+    // Perbarui status otomatis (persetujuan, penolakan, konfirmasi pembayaran)
+    const timer = setInterval(fetchData, 15000);
+    window.addEventListener("focus", fetchData);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", fetchData);
+    };
   }, [params.id]);
 
-  // Generate QRIS via Midtrans
-  const handleGenerateQRIS = async () => {
-    if (!booking) return;
-    setQrisLoading(true);
-    setQrisError("");
-
-    try {
-      const res = await fetch(`/api/booking/${booking.id}/pay-dp`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-      });
-      const data = await res.json();
-      if (data.success && data.midtrans_qr) {
-        setQrisUrl(data.midtrans_qr);
-      } else {
-        setQrisError(data.message || "Gagal generate QRIS. Coba lagi.");
-      }
-    } catch {
-      setQrisError("Koneksi bermasalah. Coba lagi.");
-    } finally {
-      setQrisLoading(false);
-    }
-  };
-
-  // Konfirmasi pembayaran DP -> update status ke accepted
-  const handleConfirmPayment = async () => {
-    if (!booking) return;
-    setPaymentConfirming(true);
-
-    try {
-      const res = await fetch("/api/booking", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: booking.id, status: "accepted" }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        setBooking({ ...booking, status: "accepted" });
-        setQrisUrl(null); // Hide QRIS after confirmed
-      }
-    } catch {
-      console.error("Gagal mengonfirmasi pembayaran");
-    } finally {
-      setPaymentConfirming(false);
-    }
-  };
+  // Hitung mundur batas pembayaran (server tetap penentu akhirnya)
+  const [sekarang, setSekarang] = useState(() => Date.now());
+  useEffect(() => {
+    const detik = setInterval(() => setSekarang(Date.now()), 1000);
+    return () => clearInterval(detik);
+  }, []);
+  const sisaMs = booking?.status === "pending_payment" && booking.batas_bayar
+    ? Math.max(0, new Date(booking.batas_bayar).getTime() - sekarang)
+    : null;
+  const waktuHabis = sisaMs === 0;
+  useEffect(() => {
+    if (!waktuHabis) return;
+    fetch(`/api/booking/${params.id}`)
+      .then((r) => r.json())
+      .then((d) => d.success && setBooking((lama: any) => ({ ...lama, status: d.booking.status })))
+      .catch(() => {});
+  }, [waktuHabis, params.id]);
 
   if (loading) return (
     <div className="min-h-screen flex items-center justify-center font-bold text-gray-400 animate-pulse uppercase tracking-widest">
@@ -161,8 +132,13 @@ export default function UniversalTicketPage() {
   );
 
   const statusConfig = getStatusConfig(booking.status);
-  const dpAmount = booking.dp_harga || 0;
   const totalAmount = booking.total_harga || 0;
+  const sudahBayar = booking.status === "accepted";
+  // Sebelum dibayar, ikuti pilihan yang sedang diklik
+  const terkunci = sudahBayar;
+  const tipeTerpilih: TipeBayar = (terkunci && booking.tipe_bayar) || pilihan;
+  const tagihan = (terkunci && booking.jumlah_bayar) || hitungTagihan(booking, tipeTerpilih);
+  const labelTagihan = totalAmount <= 0 ? "Booking Fee" : tipeTerpilih === "LUNAS" ? "Pembayaran Penuh" : "DP (50%)";
 
   return (
     <div className="flex flex-col items-center justify-center min-h-screen bg-gray-50 p-4 font-sans">
@@ -203,12 +179,12 @@ export default function UniversalTicketPage() {
               </div>
               {booking.status === "pending" && (
                 <p className="text-gray-500 text-[11px] mt-2 leading-relaxed">
-                  Pesanan Anda sedang menunggu persetujuan dari pemilik tempat. Anda akan diminta membayar DP setelah disetujui.
+                  Pesanan Anda sedang menunggu persetujuan dari pemilik tempat. Setelah disetujui, Anda bisa memilih bayar DP atau bayar penuh.
                 </p>
               )}
               {booking.status === "pending_payment" && (
                 <p className="text-gray-500 text-[11px] mt-2 leading-relaxed">
-                  Owner telah menyetujui booking Anda! Silakan bayar DP sebesar <span className="font-black text-orange-700">Rp {dpAmount.toLocaleString("id-ID")}</span> melalui QRIS di bawah untuk mengonfirmasi meja Anda.
+                  Owner telah menyetujui booking Anda! {totalAmount > 0 ? "Pilih bayar DP atau bayar penuh" : "Bayar booking fee"} melalui QR di bawah untuk mengamankan meja Anda.
                 </p>
               )}
               {booking.status === "accepted" && (
@@ -221,7 +197,29 @@ export default function UniversalTicketPage() {
                   Maaf, booking Anda ditolak oleh pemilik tempat. Silakan coba booking di waktu lain atau tempat berbeda.
                 </p>
               )}
+              {booking.status === "rejected" && booking.alasan_tolak && (
+                <div className="mt-3 bg-white border border-red-100 rounded-xl p-3">
+                  <p className="text-[10px] font-black text-red-600 uppercase tracking-widest mb-1">Alasan dari kafe</p>
+                  <p className="text-slate-700 text-xs font-semibold leading-relaxed whitespace-pre-line break-words">{booking.alasan_tolak}</p>
+                </div>
+              )}
             </div>
+
+            {sisaMs !== null && (
+              <div role="timer" className="rounded-2xl border-2 border-orange-200 bg-orange-50 p-4 text-center">
+                <p className="text-[10px] font-black uppercase tracking-widest text-orange-700">Selesaikan pembayaran dalam</p>
+                <p className="text-4xl font-black text-slate-800 tabular-nums mt-1">
+                  {String(Math.floor(sisaMs / 60000)).padStart(2, "0")}:{String(Math.floor(sisaMs / 1000) % 60).padStart(2, "0")}
+                </p>
+                <p className="text-[11px] text-gray-500 mt-1">Lewat dari batas ini, pembayaran dianggap gagal.</p>
+              </div>
+            )}
+
+            {booking.status === "expired" && (
+              <p className="text-xs text-gray-500 -mt-3">
+                Anda tidak menyelesaikan pembayaran dalam 30 menit, jadi meja dilepas. Silakan booking ulang.
+              </p>
+            )}
 
             {/* Info Utama: Nama */}
             <div>
@@ -283,9 +281,19 @@ export default function UniversalTicketPage() {
                     <span className="text-slate-800 font-bold">Rp {totalAmount.toLocaleString("id-ID")}</span>
                   </div>
                   <div className="flex justify-between text-sm border-t border-dashed border-gray-200 pt-2">
-                    <span className="text-orange-600 font-black">DP (50%)</span>
-                    <span className="text-orange-600 font-black text-lg">Rp {dpAmount.toLocaleString("id-ID")}</span>
+                    <span className="text-orange-600 font-black">
+                      {labelTagihan}
+                    </span>
+                    <span className="text-orange-600 font-black text-lg">
+                      {rupiah(tagihan)}
+                    </span>
                   </div>
+                  {sudahBayar && totalAmount > tagihan && (
+                    <div className="flex justify-between text-xs">
+                      <span className="text-gray-500 font-medium">Sisa dibayar di tempat</span>
+                      <span className="text-slate-800 font-bold">{rupiah(totalAmount - tagihan)}</span>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -296,54 +304,34 @@ export default function UniversalTicketPage() {
                 <div className="text-center space-y-4">
                   <div className="flex items-center justify-center gap-2 text-orange-600 font-black text-sm uppercase tracking-wider">
                     <QrCode size={18} />
-                    <span>Pembayaran DP via QRIS</span>
+                    <span>Pembayaran via QRIS</span>
                   </div>
 
-                  {/* QRIS Error */}
-                  {qrisError && (
-                    <div className="bg-red-50 text-red-600 text-xs font-bold p-3 rounded-xl border border-red-100">
-                      {qrisError}
-                    </div>
-                  )}
-
-                  {/* QRIS Image */}
-                  {qrisUrl ? (
                     <div className="space-y-4">
-                      <div className="bg-white border-2 border-dashed border-orange-300 rounded-3xl p-6 inline-block mx-auto shadow-lg">
-                        <img
-                          src={qrisUrl}
-                          alt="QRIS Payment"
-                          className="w-56 h-56 object-contain mx-auto"
-                        />
+                    {totalAmount > 0 && (
+                      <div className="grid grid-cols-2 gap-3">
+                        {(["DP", "LUNAS"] as const).map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            aria-pressed={pilihan === t}
+                            onClick={() => setPilihan(t)}
+                            className={`rounded-2xl border-2 p-3 text-left transition ${pilihan === t ? "border-orange-500 bg-orange-50" : "border-gray-200 bg-white"}`}
+                          >
+                            <p className="text-[10px] font-black uppercase tracking-wider text-gray-500">{t === "DP" ? "Bayar DP (50%)" : "Bayar Penuh"}</p>
+                            <p className="text-base font-black text-slate-800 mt-1">{rupiah(hitungTagihan(booking, t))}</p>
+                          </button>
+                        ))}
                       </div>
-                      <p className="text-[11px] text-gray-400 font-medium leading-relaxed">
-                        Scan kode QRIS di atas menggunakan GoPay, OVO, DANA, ShopeePay, atau aplikasi e-wallet lainnya.
-                      </p>
-                      <button
-                        onClick={handleConfirmPayment}
-                        disabled={paymentConfirming}
-                        className="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white font-black py-4 rounded-2xl flex items-center justify-center gap-3 transition-all shadow-lg active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed uppercase tracking-wider text-sm"
-                      >
-                        {paymentConfirming ? (
-                          <><Loader2 size={18} className="animate-spin" /> Mengonfirmasi...</>
-                        ) : (
-                          <><CreditCard size={18} /> Konfirmasi Pembayaran DP</>
-                        )}
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      onClick={handleGenerateQRIS}
-                      disabled={qrisLoading}
-                      className="w-full bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-black py-4 rounded-2xl flex items-center justify-center gap-3 transition-all shadow-lg active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed uppercase tracking-wider text-sm"
+                    )}
+                    <a
+                      href={`/booking/pay/${booking.id}?tipe=${pilihan}`}
+                      target="_blank"
+                      className="w-full bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-black py-4 rounded-2xl flex items-center justify-center gap-3 transition-all shadow-lg active:scale-95 uppercase tracking-wider text-sm"
                     >
-                      {qrisLoading ? (
-                        <><Loader2 size={18} className="animate-spin" /> Generating QRIS...</>
-                      ) : (
-                        <><QrCode size={18} /> Tampilkan QRIS untuk Bayar DP</>
-                      )}
-                    </button>
-                  )}
+                      <QrCode size={18} /> Lanjut ke Pembayaran
+                    </a>
+                    </div>
                 </div>
               </div>
             )}

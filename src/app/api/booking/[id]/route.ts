@@ -1,5 +1,6 @@
 import { NextResponse, NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
+import { expireBookings } from "@/lib/expire";
 
 // Next.js 16: params harus di-await karena bertipe Promise
 export async function GET(
@@ -8,6 +9,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
+    await expireBookings();
     const booking = await prisma.booking.findUnique({
       where: { id },
       include: { tempat: true },

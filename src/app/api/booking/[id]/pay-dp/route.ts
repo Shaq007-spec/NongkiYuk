@@ -1,119 +1,51 @@
 import { NextResponse, NextRequest } from "next/server";
+import QRCode from "qrcode";
 import prisma from "@/lib/prisma";
+import { expireBookings } from "@/lib/expire";
+import { hitungTagihan, TipeBayar } from "@/lib/booking";
 
+// SIMULASI pembayaran: QR dibuat sendiri, tidak terhubung ke bank/e-wallet mana pun.
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const { id } = await params;
+    await expireBookings();
 
-    // 1. Cari data booking
-    const booking = await prisma.booking.findUnique({
-      where: { id },
-      include: { tempat: true }
-    });
-
+    const booking = await prisma.booking.findUnique({ where: { id } });
     if (!booking) {
+      return NextResponse.json({ success: false, message: "Booking tidak ditemukan" }, { status: 404 });
+    }
+    if (booking.status !== "pending_payment") {
       return NextResponse.json(
-        { success: false, message: "Booking tidak ditemukan" },
-        { status: 404 }
+        {
+          success: false,
+          message: booking.status === "expired"
+            ? "Batas waktu pembayaran sudah habis. Pembayaran dianggap gagal."
+            : "Booking ini tidak sedang menunggu pembayaran.",
+        },
+        { status: 409 }
       );
     }
 
-    // Jika sudah ada QRIS yang digenerate sebelumnya, kembalikan langsung
-    if (booking.midtrans_qr) {
-      return NextResponse.json({
-        success: true,
-        message: "Mengambil data pembayaran sebelumnya",
-        midtrans_qr: booking.midtrans_qr,
-        midtrans_id: booking.midtrans_id,
-        dp_harga: booking.dp_harga || 10000,
-        order_id: booking.midtrans_id
-      });
-    }
-
-    // Hitung nominal gross_amount (DP).
-    // Midtrans melarang nominal Rp 0. Jika Rp 0, beri default minimal Rp 10.000 untuk pengujian sandbox.
-    let dpHarga = booking.dp_harga || 0;
-    if (dpHarga <= 0) {
-      dpHarga = 10000; // default booking fee jika no pre-order
-    }
-
-    // Midtrans Credentials
-    const SERVER_KEY = process.env.MIDTRANS_SERVER_KEY;
-    const authString = Buffer.from(`${SERVER_KEY}:`).toString("base64");
-
-    // Suffix order_id dengan timestamp agar selalu unik di Midtrans
-    const midtransOrderId = `BK-${id.slice(-6).toUpperCase()}-${Date.now()}`;
-
-    // 2. Request ke API Midtrans Core (Sandbox)
-    const midtransRes = await fetch("https://api.sandbox.midtrans.com/v2/charge", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-        "Authorization": `Basic ${authString}`
-      },
-      body: JSON.stringify({
-        payment_type: "qris",
-        transaction_details: {
-          order_id: midtransOrderId,
-          gross_amount: dpHarga
-        },
-        qris: {
-          acquirer: "gopay"
-        }
-      })
-    });
-
-    const midtransData = await midtransRes.json();
-    console.log("MIDTRANS CHARGE RESPONSE:", midtransData);
-
-    if (midtransRes.status >= 400 || !midtransData.actions) {
-      return NextResponse.json({
-        success: false,
-        message: midtransData.status_message || "Gagal menghubungi pembayaran Midtrans",
-        error: midtransData
-      }, { status: 400 });
-    }
-
-    // Dapatkan url QR code dari tindakan "generate-qr-code"
-    const qrAction = midtransData.actions.find((act: any) => act.name === "generate-qr-code");
-    const qrUrl = qrAction ? qrAction.url : "";
-
-    if (!qrUrl) {
-      return NextResponse.json({
-        success: false,
-        message: "URL QRIS tidak ditemukan dalam respon Midtrans."
-      }, { status: 500 });
-    }
-
-    // 3. Simpan token & URL ke database booking
-    const bookingUpdated = await prisma.booking.update({
-      where: { id },
-      data: {
-        midtrans_id: midtransOrderId,
-        midtrans_qr: qrUrl,
-        dp_harga: dpHarga // update dp_harga jika sebelumnya 0
-      }
-    });
-
-    // 4. Kirim respon JSON ke frontend/user
-    return NextResponse.json({
-      success: true,
-      message: "Berhasil mengenerate QRIS Midtrans",
-      midtrans_qr: qrUrl,
-      midtrans_id: midtransOrderId,
-      dp_harga: dpHarga,
-      midtrans_raw_response: midtransData
-    });
-
-  } catch (error: any) {
-    console.error("API PAY-DP ERROR:", error);
-    return NextResponse.json(
-      { success: false, message: "Terjadi kesalahan server", error: error.message },
-      { status: 500 }
+    const body = await request.json().catch(() => ({}));
+    const tipe: TipeBayar = body?.tipe_bayar === "LUNAS" ? "LUNAS" : "DP";
+    const jumlahBayar = hitungTagihan(booking, tipe);
+    const orderId = `NY-SIM-${id.slice(-6).toUpperCase()}`;
+    const qr = await QRCode.toDataURL(
+      `NONGKIYUK SIMULASI (bukan QRIS)\n${orderId}\n${tipe} Rp ${jumlahBayar}`,
+      { width: 320, margin: 2 }
     );
+
+    await prisma.booking.update({
+      where: { id },
+      data: { midtrans_id: orderId, midtrans_qr: qr, tipe_bayar: tipe, jumlah_bayar: jumlahBayar },
+    });
+
+    return NextResponse.json({ success: true, qr, tipe_bayar: tipe, jumlah_bayar: jumlahBayar });
+  } catch (error) {
+    console.error("API PAY-DP ERROR:", error);
+    return NextResponse.json({ success: false, message: "Gagal membuat QR pembayaran." }, { status: 500 });
   }
 }

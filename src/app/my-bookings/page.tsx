@@ -74,12 +74,13 @@ export default function MyBookingsPage() {
                     bk.status === "pending" ? "bg-amber-50 text-amber-600 border-amber-100" :
                     bk.status === "pending_payment" ? "bg-orange-50 text-orange-600 border-orange-100" :
                     bk.status === "accepted" ? "bg-green-50 text-green-600 border-green-100" :
-                    bk.status === "rejected" ? "bg-red-50 text-red-600 border-red-100" :
+                    bk.status === "rejected" || bk.status === "expired" ? "bg-red-50 text-red-600 border-red-100" :
                     "bg-gray-50 text-gray-600 border-gray-100"
                   }`}>
                     {bk.status === "pending" ? "Menunggu" :
-                     bk.status === "pending_payment" ? "Bayar DP" :
+                     bk.status === "pending_payment" ? "Bayar" :
                      bk.status === "accepted" ? "Diterima" :
+                     bk.status === "expired" ? "Pembayaran Gagal" :
                      bk.status === "rejected" ? "Ditolak" : bk.status}
                   </span>
                 </div>
@@ -100,6 +101,13 @@ export default function MyBookingsPage() {
                    {bk.tempat?.alamat || "Alamat tidak tersedia"}
                 </div>
                 
+                {bk.status === "rejected" && bk.alasan_tolak && (
+                  <div className="bg-red-50 border border-red-100 rounded-2xl p-3 mb-4">
+                    <p className="text-[10px] font-black text-red-600 uppercase tracking-widest mb-1">Alasan ditolak</p>
+                    <p className="text-sm font-semibold text-slate-700 whitespace-pre-line break-words">{bk.alasan_tolak}</p>
+                  </div>
+                )}
+
                 <div className="pt-4 border-t border-dashed border-gray-200 flex justify-between items-center">
                   <div className="space-y-1">
                     <p className="text-[9px] font-bold text-gray-300 uppercase tracking-[0.2em]">Booking ID</p>

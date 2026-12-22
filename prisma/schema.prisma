@@ -168,6 +168,13 @@ model Booking {
   midtrans_id  String? // Transaction ID dari Midtrans
   midtrans_qr  String? // URL gambar QR code dari Midtrans
 
+  // Pembayaran & penolakan
+  tipe_bayar   String?   // "DP" atau "LUNAS"
+  jumlah_bayar Float?    // Nominal yang ditagihkan lewat QRIS
+  dibayar_pada DateTime? // Saat pelanggan menyatakan sudah membayar
+  alasan_tolak String?   // Alasan penolakan dari owner
+  batas_bayar  DateTime? // Lewat dari ini tanpa pembayaran -> status "expired"
+
   // relasi ke tempat
   tempatId  String
   tempat    Tempat  @relation(fields: [tempatId], references: [id_tempat], onDelete: Cascade)
